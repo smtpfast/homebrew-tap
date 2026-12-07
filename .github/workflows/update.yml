@@ -1,0 +1,32 @@
+name: Update formula
+
+# Picks up new smtpfast-cli releases: checks the latest release every hour and
+# commits a new formula when the version changed. No cross-repo token needed.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-formula
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate the formula for the latest release
+        run: ./scripts/update-formula.sh
+      - name: Commit if it changed
+        run: |
+          if git diff --quiet; then echo "up to date"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version=$(sed -n 's/^  version "\(.*\)"/\1/p' Formula/smtpfast.rb)
+          git commit -am "smtpfast $version"
+          git push
