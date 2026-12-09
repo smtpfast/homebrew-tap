@@ -4,9 +4,19 @@
 #   scripts/update-formula.sh v0.20.2    a given tag
 set -euo pipefail
 repo="smtpfast/smtpfast-cli"
-tag="${1:-$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)}"
+# Unauthenticated API calls share a 60/hour limit per runner IP and fail with
+# 403 now and then; the workflow passes GH_TOKEN to lift that limit.
+api() {
+  if [[ -n "${GH_TOKEN:-}" ]]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+      curl -fsSL --retry 3 --retry-all-errors -K - "$1"
+  else
+    curl -fsSL --retry 3 --retry-all-errors "$1"
+  fi
+}
+tag="${1:-$(api "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)}"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag: $tag" >&2; exit 1; }
-sums="$(curl -fsSL "https://github.com/$repo/releases/download/$tag/SHA256SUMS")"
+sums="$(curl -fsSL --retry 3 --retry-all-errors "https://github.com/$repo/releases/download/$tag/SHA256SUMS")"
 sha() { awk -v f="$1" '$2 == f { print $1 }' <<<"$sums"; }
 for f in smtpfast-darwin-arm64 smtpfast-darwin-x64 smtpfast-linux-arm64 smtpfast-linux-x64; do
   [[ "$(sha "$f")" =~ ^[0-9a-f]{64}$ ]] || { echo "no checksum for $f in $tag" >&2; exit 1; }
